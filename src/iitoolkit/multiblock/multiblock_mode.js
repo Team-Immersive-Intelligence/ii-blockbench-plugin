@@ -22,6 +22,10 @@ import {
     setDisplayAirAABB,
     setDisplayMultiblockMaster
 } from '../settings/display_settings';
+import {collectModelGeometry, mapModelGeometry} from './model_to_aabbs';
+
+export let mapModelToAABBsAction = null;
+let mappingJob = null;
 
 const state = {
     selectedBound: '',
@@ -47,7 +51,9 @@ const ROTATION_LABELS = {
     none: 'Forward',
     clockwise_90: 'Clockwise 90°',
     clockwise_180: '180°',
-    counterclockwise_90: 'Counter-clockwise 90°'
+    counterclockwise_90: 'Counter-clockwise 90°',
+    up: 'Up',
+    down: 'Down'
 };
 
 const deletables = [];
@@ -237,6 +243,9 @@ function directionVector(rotation) {
         case 'clockwise_90': vector = new THREE.Vector3(1, 0, 0); break;
         case 'clockwise_180': vector = new THREE.Vector3(0, 0, 1); break;
         case 'counterclockwise_90': vector = new THREE.Vector3(-1, 0, 0); break;
+        // The outward arrow uses the opposite of the inward direction vector.
+        case 'up': vector = new THREE.Vector3(0, -1, 0); break;
+        case 'down': vector = new THREE.Vector3(0, 1, 0); break;
         case 'none':
         default: vector = new THREE.Vector3(0, 0, -1);
     }
@@ -349,6 +358,59 @@ function editMultiblock(label, callback) {
     callback(getMultiblockData());
     Undo.finishEdit(label, {multiblock: true});
     refreshAll();
+}
+
+/** Replace AABB presets and placements with an undoable model mapping. */
+async function mapModelToAABBs() {
+    if (!Project || mappingJob) return;
+    const project = Project, data = cloneData(getMultiblockData());
+    const job = {cancelled: false};
+    mappingJob = job;
+    const cancel = () => { job.cancelled = true; };
+    const editListener = Blockbench.on('init_edit', cancel);
+    const undoListener = Blockbench.on('load_undo_save', cancel);
+    const progress = new Dialog('ii_map_model_to_aabbs_progress', {
+        title: 'Map model to AABBs', progress_bar: {progress: 0},
+        buttons: ['Cancel'], cancel_on_click_outside: false,
+        onConfirm: cancel, onCancel: cancel
+    });
+    try {
+        const sources = collectModelGeometry(data);
+        if (!sources.length) return showError('The model has no visible, exported cubes or meshes to map.');
+        progress.show();
+        const result = await mapModelGeometry(sources, data, {
+            cancelled: () => job.cancelled || Project !== project,
+            progress: value => progress.progress_bar?.setProgress?.(value)
+        });
+        progress.hide();
+        if (!result || job.cancelled || Project !== project) return;
+        const current = getMultiblockData();
+        if (JSON.stringify([current.size, current.translation]) !== JSON.stringify([data.size, data.translation])) {
+            return showError('The multiblock grid changed. Run the mapping again.');
+        }
+        const names = Object.keys(result.bounds), count = Object.keys(result.positions).length;
+        if (!count) return showError('No model volume intersects the multiblock grid. Check Multiblock Size and Preview Translation.');
+        editListener.delete();
+        undoListener.delete();
+        editMultiblock('Map model to AABBs', target => {
+            target.bounds = result.bounds;
+            target.positions = result.positions;
+            state.selectedBound = names[0];
+            state.selectedPOI = '';
+            state.selectedDirection = '';
+            state.activeBoundKey = '';
+            ensureActiveBoundKey(target);
+        });
+        Blockbench.showQuickMessage(`Mapped ${count} blocks using ${names.length} AABB presets`
+            + (result.clipped ? '; geometry outside the grid was clipped' : ''), 5000);
+    } catch (error) {
+        showError(error.message);
+    } finally {
+        progress.hide();
+        editListener.delete();
+        undoListener.delete();
+        if (mappingJob === job) mappingJob = null;
+    }
 }
 
 function showError(message) {
@@ -678,6 +740,12 @@ function renameSelectedEntry() {
 }
 
 function registerEntryActions() {
+    mapModelToAABBsAction = new Action('ii_map_model_to_aabbs', {
+        name: 'Map model to AABBs', icon: 'view_in_ar', category: 'edit',
+        description: 'Replace AABB presets and placements from visible cubes and meshes in the current multiblock grid. Supports Undo.',
+        condition: () => !!Project && Format?.id === 'free' && (Modes.edit || Modes.multiblock) && !mappingJob,
+        click: mapModelToAABBs
+    });
     const removeAction = new Action('ii_multiblock_remove_selected', {
         name: 'Remove Selected Multiblock Entry', icon: 'delete', category: 'edit',
         condition: modeActive, keybind: new Keybind({key: 46}), click: removeSelectedEntry
@@ -686,7 +754,7 @@ function registerEntryActions() {
         name: 'Rename Selected Multiblock Entry', icon: 'edit', category: 'edit',
         condition: modeActive, keybind: new Keybind({key: 113}), click: renameSelectedEntry
     });
-    track(removeAction, renameAction);
+    track(mapModelToAABBsAction, removeAction, renameAction);
 }
 
 function setLayer(value) {
@@ -1182,6 +1250,7 @@ function registerPanels() {
                             <span>{{name}}</span>
                             <select :value="data.rotations[name]" @click.stop @change="setDirection(name, $event.target.value)">
                                 <option value="none">Forward</option><option value="clockwise_90">Clockwise 90°</option><option value="clockwise_180">180°</option><option value="counterclockwise_90">Counter-clockwise 90°</option>
+                                <option value="up">Up</option><option value="down">Down</option>
                             </select>
                             <label class="ii_inward_toggle" title="Draw the arrow on the opposite side, pointing inward" @click.stop><input type="checkbox" :checked="data.inwards.includes(name)" @change="setDirectionInward(name, $event.target.checked)"> Inward</label>
                             <button class="ii_visibility_button" :title="data.hidden_directions.includes(name) ? 'Show Direction' : 'Hide Direction'" @click.stop="toggleDirectionVisibility(name)"><i class="material-icons">{{data.hidden_directions.includes(name) ? 'visibility_off' : 'visibility'}}</i></button>
@@ -1313,6 +1382,8 @@ export function registerMultiblockMode() {
 }
 
 export function unregisterMultiblockMode() {
+    if (mappingJob) mappingJob.cancelled = true;
+    mapModelToAABBsAction = null;
     leaveMultiblockPreview();
     removePreviewListeners();
     while (deletables.length) {

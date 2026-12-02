@@ -1,4 +1,4 @@
-const ROTATIONS = ['none', 'clockwise_90', 'clockwise_180', 'counterclockwise_90'];
+const ROTATIONS = ['none', 'clockwise_90', 'clockwise_180', 'counterclockwise_90', 'up', 'down'];
 
 export const MULTIBLOCK_PROJECT_PROPERTY = 'ii_multiblock';
 export {ROTATIONS};

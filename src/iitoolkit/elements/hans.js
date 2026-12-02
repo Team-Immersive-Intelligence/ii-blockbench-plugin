@@ -8,7 +8,7 @@ import {
     resetElementProperties,
     setPreviewVisibility
 } from './common';
-import { createIIPreviewMaterial, loadIIGLBModel, normalizeIIPreviewTexture } from '../utils';
+import {createIIPreviewMaterial, loadIIGLBModel, normalizeIIPreviewTexture} from '../utils';
 
 const HANS_ASSET_BASE = 'https://assets.iiteam.net/model/hans/';
 const SKIN_SIZE = 64;
@@ -43,10 +43,20 @@ const HANS_PRESETS = {
         texture: 'crewman.png',
         model: 'hat_black.glb'
     },
+    vehicle_crewman3: {
+        name: 'Vehicle Crewman (Beret)',
+        texture: 'crewman.png',
+        model: 'beret_headphones.glb'
+    },
     officer: {
         name: 'Officer',
         texture: 'officer.png',
         model: 'hat_officer.glb'
+    },
+    officer_winter: {
+        name: 'Officer (Fur Hat)',
+        texture: 'officer.png',
+        model: 'fur_hat_officer.glb'
     },
     trooper1: {
         name: 'Trooper (Helmet)',
@@ -63,11 +73,31 @@ const HANS_PRESETS = {
         texture: 'hans.png',
         model: 'hat_blue.glb'
     },
+    trooper_winter: {
+        name: 'Trooper (Fur Hat)',
+        texture: 'hans.png',
+        model: 'fur_hat.glb'
+    },
     radioman: {
         name: 'Radio Operator',
         texture: 'hans.png',
         model: 'radio_backpack.glb'
-    }
+    },
+    radioman_helmet: {
+        name: 'Radio Operator (Helmet)',
+        texture: 'hans.png',
+        model: 'radio_backpack_helmet.glb'
+    },
+    operator1: {
+        name: 'Operator (Beret)',
+        texture: 'hans.png',
+        model: 'beret.glb'
+    },
+    operator2: {
+        name: 'Operator (Beret with Headset)',
+        texture: 'hans.png',
+        model: 'beret_headphones.glb'
+    },
 };
 
 const PART_ORDER = ['body', 'head', 'left_arm', 'right_arm', 'right_leg', 'left_leg'];
@@ -579,7 +609,7 @@ function patchHansAnimationBinding() {
         && typeof Animation.prototype.getBoneAnimator === 'function'
         && !originalAnimationGetBoneAnimator) {
         originalAnimationGetBoneAnimator = Animation.prototype.getBoneAnimator;
-        Animation.prototype.getBoneAnimator = function(element, ...args) {
+        Animation.prototype.getBoneAnimator = function (element, ...args) {
             const animator = originalAnimationGetBoneAnimator.call(this, element, ...args);
             if (element instanceof Hans || element instanceof HansPart) {
                 return promoteHansAnimator(this, element) || animator;
@@ -600,7 +630,7 @@ function patchHansAnimationBinding() {
         && typeof Animator.preview === 'function'
         && !originalAnimatorPreview) {
         originalAnimatorPreview = Animator.preview;
-        Animator.preview = function(...args) {
+        Animator.preview = function (...args) {
             repairAllHansAnimators();
             return originalAnimatorPreview.apply(this, args);
         };
@@ -1306,9 +1336,12 @@ export class HansAnimator extends BoneAnimator {
         applyHansAnimatedTransform(element, animatedPosition, animatedRotation);
     }
 }
+
 HansAnimator.prototype.type = 'hans';
 
-export class HansPartAnimator extends HansAnimator {}
+export class HansPartAnimator extends HansAnimator {
+}
+
 HansPartAnimator.prototype.type = 'hans_part';
 
 Hans.animator = HansAnimator;
